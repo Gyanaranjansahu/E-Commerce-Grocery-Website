@@ -1,70 +1,43 @@
 import { useState } from "react";
-import { 
-  Login, 
-  signup, 
+import {
+  Login,
+  signup,
   logout,
-  sendOtp, 
-  verifyOtp, 
+  sendOtp,
+  verifyOtp,
   changePassword,
-  addtoCart, 
-  Cartupdate, 
-  deleteItem, 
-  toogleWishlist, 
-  create
+  addtoCart,
+  Cartupdate,
+  deleteItem,
+  toogleWishlist,
+  create,
 } from "./api.js";
 
-// =========================================================================
-// APPROACH:
-// `Costume` is a lightweight custom hook designed to manage loading states
-// across asynchronous actions (login, signup, OTP, cart, product creation).
-// It keeps UI components simple so they don't have to duplicate `setLoading(true)`
-// and `setLoading(false)` everywhere.
-// =========================================================================
-
+// Simple custom hook that wraps API calls with a shared `loading` state.
 export default function Costume() {
   const [loading, setLoading] = useState(false);
 
-  // Wrapper helper to execute async functions with automatic loading state
-  const executeWithLoading = async (asyncFn) => {
+  const runAction = async (fn) => {
     setLoading(true);
     try {
-      return await asyncFn();
+      return await fn();
     } finally {
       setLoading(false);
     }
   };
 
-  // 1. Authentication
-  const handleSignup = (data) => executeWithLoading(() => signup(data));
-  const handleLogin = (credentials) => executeWithLoading(() => Login(credentials));
-  const handleLogout = () => executeWithLoading(() => logout());
-
-  // 2. OTP & Password Reset
-  const handleSendOtp = (email) => executeWithLoading(() => sendOtp(email));
-  const handleVerifyOtp = (payload) => executeWithLoading(() => verifyOtp(payload));
-  const handleChangePassword = (payload) => executeWithLoading(() => changePassword(payload));
-
-  // 3. Cart & Wishlist Actions
-  const handleCart = (productId) => executeWithLoading(() => addtoCart(productId));
-  const handleCartUpdate = (productId, quantity) => executeWithLoading(() => Cartupdate(productId, quantity));
-  const handleDeleteItem = (productId) => executeWithLoading(() => deleteItem(productId));
-  const handleWish = (itemId) => executeWithLoading(() => toogleWishlist(itemId));
-
-  // 4. Admin Product Creation
-  const handleCreate = (data) => executeWithLoading(() => create(data));
-
   return {
     loading,
-    handleSignup,
-    handleLogin,
-    handleLogout,
-    handleSendOtp,
-    handleVerifyOtp,
-    handleChangePassword,
-    handleCart,
-    handleCartUpdate,
-    handleDeleteItem,
-    handleWish,
-    handleCreate,
+    handleSignup: (data) => runAction(() => signup(data)),
+    handleLogin: (data) => runAction(() => Login(data)),
+    handleLogout: () => runAction(() => logout()),
+    handleSendOtp: (email) => runAction(() => sendOtp(email)),
+    handleVerifyOtp: (data) => runAction(() => verifyOtp(data)),
+    handleChangePassword: (data) => runAction(() => changePassword(data)),
+    handleCart: (productId, qty = 1) => runAction(() => addtoCart(productId, qty)),
+    handleCartUpdate: (productId, qty) => runAction(() => Cartupdate(productId, qty)),
+    handleDeleteItem: (productId) => runAction(() => deleteItem(productId)),
+    handleWish: (productId) => runAction(() => toogleWishlist(productId)),
+    handleCreate: (data) => runAction(() => create(data)),
   };
 }

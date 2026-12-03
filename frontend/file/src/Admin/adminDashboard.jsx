@@ -109,8 +109,9 @@ export default function AdminDashboard() {
       setOrders((prev) =>
         prev.map((o) => (o._id === orderId ? { ...o, orderStatus: status } : o))
       );
+      toast.success(`Order status updated to ${status}`);
     } catch (err) {
-      console.error(err);
+      toast.error(err.message || "Failed to update order status");
     }
   };
 
@@ -118,9 +119,10 @@ export default function AdminDashboard() {
     if (!window.confirm("Are you sure you want to delete this product?")) return;
     try {
       await deleteProduct(id);
+      toast.success("Product deleted successfully");
       if (fetchProducts) await fetchProducts();
     } catch (err) {
-      console.error(err);
+      toast.error(err.message || "Failed to delete product");
     }
   };
 
@@ -137,6 +139,7 @@ export default function AdminDashboard() {
         ...newProd,
         image: prodFile,
       });
+      toast.success("Product created successfully");
       setShowAddProduct(false);
       setNewProd({
         name: "",
@@ -148,7 +151,7 @@ export default function AdminDashboard() {
       setProdFile(null);
       if (fetchProducts) await fetchProducts();
     } catch (err) {
-      console.error(err);
+      toast.error(err.message || "Failed to create product");
     } finally {
       setSubmittingProduct(false);
     }

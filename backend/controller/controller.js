@@ -427,12 +427,18 @@ static AddtoCart = async (req, res, next) => {
     const quantity = Math.max(1, Number(req.body.quantity) || 1);
 
     if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
-      return res.status(400).json({ message: "Valid Product ID is required" });
+      return res.status(400).json({ success: false, message: "Valid Product ID is required" });
     }
 
     const userId = req.user?._id || req.user?.id;
     if (!userId) {
-      return res.status(401).json({ message: "Unauthorized" });
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+
+    // Check product exists in database
+    const productExists = await ProductModel.findById(productId);
+    if (!productExists) {
+      return res.status(404).json({ success: false, message: "Product not found in database" });
     }
 
     let cart = await CartModel.findOne({ userId });
@@ -613,41 +619,55 @@ console.log(products);
       return res.status(400).json({ success: false, message: "Valid Product ID is required" });
     }
 
-    // 1. Query by userId object
+    // 1. First verify the product exists inside the Product database
+    const productExists = await ProductModel.findById(productId);
+    if (!productExists) {
+      return res.status(404).json({ success: false, message: "Product not found in database" });
+    }
+
+    // 2. Find user's wishlist in database
     let wishlist = await wishlistModel.findOne({ userId });
 
-    // 2. If wishlist document does not exist, create it with the first product
+    // If user doesn't have a wishlist yet, create one with this product
     if (!wishlist) {
       wishlist = await wishlistModel.create({
         userId,
-        products: [{ productId }]
+        products: [{ productId }],
       });
       await wishlist.populate("products.productId");
 
       return res.status(201).json({
         success: true,
+        added: true,
         message: "Added to Wishlist",
-        wishlist
+        wishlist,
       });
     }
 
-    wishlist.products = wishlist.products.filter((item) => item && item.productId);
+    // 3. Check if item is already in wishlist (also removes any duplicate entries cleanly)
+    const seen = new Set();
+    const updatedProducts = [];
+    let isDuplicate = false;
 
-    // 3. Check if the product already exists in the wishlist
-    const exists = wishlist.products.some(
-      (item) => item.productId.toString() === String(productId)
-    );
+    for (const item of wishlist.products) {
+      const id = item?.productId?.toString();
+      if (!id) continue;
 
-    let responseMessage = "";
+      if (id === String(productId)) {
+        isDuplicate = true; // Found in database wishlist -> remove it
+        continue;
+      }
 
-    if (exists) {
-      wishlist.products = wishlist.products.filter(
-        (item) => item.productId.toString() !== String(productId)
-      );
-      responseMessage = "Removed from Wishlist";
+      if (!seen.has(id)) {
+        seen.add(id);
+        updatedProducts.push(item);
+      }
+    }
+
+    if (isDuplicate) {
+      wishlist.products = updatedProducts;
     } else {
-      wishlist.products.push({ productId });
-      responseMessage = "Added to Wishlist";
+      wishlist.products = [...updatedProducts, { productId }];
     }
 
     await wishlist.save();
@@ -655,8 +675,9 @@ console.log(products);
 
     return res.status(200).json({
       success: true,
-      message: responseMessage,
-      wishlist
+      added: !isDuplicate,
+      message: isDuplicate ? "Removed from Wishlist" : "Added to Wishlist",
+      wishlist,
     });
   } catch (error) {
     next(error);
@@ -725,22 +746,20 @@ static getWish = async (req, res, next) => {
 static deleteWish = async (req, res, next) => {
   try {
     const { productId } = req.body;
-    const userId = req.user._id;
+    const userId = req.user?._id || req.user?.id;
 
-    if (!productId) {
+    if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
       return res.status(400).json({
         success: false,
-        message: "productId is required"
+        message: "Valid productId is required"
       });
     }
 
-    // Replace 'products' with your schema's actual array field name (e.g. items, products)
-    // Replace 'userId' with your schema's user reference field name (e.g. user, userId)
     const updatedWishlist = await wishlistModel.findOneAndUpdate(
-      { userId: userId },
-      { $pull: { products: productId } }, // or { products: { productId: productId } } if objects
+      { userId },
+      { $pull: { products: { productId } } },
       { new: true }
-    );
+    ).populate("products.productId");
 
     if (!updatedWishlist) {
       return res.status(404).json({
