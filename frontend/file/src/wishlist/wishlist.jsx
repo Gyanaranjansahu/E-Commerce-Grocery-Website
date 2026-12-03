@@ -4,35 +4,29 @@ import { Link } from 'react-router-dom';
 import Navbar from '../components/Nav.jsx';
 import Footer from '../components/Footer.jsx';
 import { GlobalContext } from '../context/Usecontext.jsx';
-import Costume from '../services/costume.js';
- import { toast } from 'sonner';
+import { toast } from 'sonner';
 
 export default function WishlistPage() {
-  const { wishdata, removeFromWishlist, fetchCart } = useContext(GlobalContext);
-  const { handleCart } = Costume();
+  const { wishdata, toggleWishlist, addToCart } = useContext(GlobalContext);
 
   const items = Array.isArray(wishdata) ? wishdata : [];
 
   const handleAddToCart = async (product) => {
-    const id = product?._id;
-    if (!id) return;
+    if (!product?._id) return;
     try {
-      await handleCart(id);
-      if (fetchCart) await fetchCart();
+      await addToCart(product, 1);
       toast.success(`${product.name || 'Item'} added to basket`);
     } catch (err) {
-      toast.error(err.message || "Failed to add to basket");
+      toast.error(err.message || 'Failed to add to basket');
     }
   };
 
   const handleRemove = async (productId) => {
     try {
-      if (removeFromWishlist) {
-        await removeFromWishlist(productId);
-        toast.info("Removed from wishlist");
-      }
+      await toggleWishlist(productId);
+      toast.info('Removed from wishlist');
     } catch (err) {
-      toast.error("Failed to remove item");
+      toast.error(err.message || 'Failed to remove item');
     }
   };
 
@@ -137,7 +131,7 @@ export default function WishlistPage() {
                         title="Remove item"
                       >
                         <Trash2 className="w-4 h-4" />
- CD                     </button>
+                      </button>
                     </div>
                   </div>
                 );

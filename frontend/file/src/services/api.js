@@ -191,9 +191,9 @@ export async function getItems() {
 }
 
 // 10. Add item to cart
-export async function addtoCart(productId) {
+export async function addtoCart(productId, quantity = 1) {
   try {
-    const response = await api.post("/api/v1/addtoCart", { productId });
+    const response = await api.post("/api/v1/addtoCart", { productId, quantity });
     return response.data;
   } catch (err) {
     throw new Error(getErrorMessage(err, "Failed to add item to cart"));

@@ -74,6 +74,27 @@ export default function OrderCheckout() {
 
   const handlePayment = async (event) => {
     event.preventDefault();
+
+    const cleanAddress = {
+      name: address.name.trim(),
+      phone: address.phone.trim(),
+      address: address.address.trim(),
+      city: address.city.trim(),
+      state: (address.state || "Odisha").trim(),
+      pincode: address.pincode.trim(),
+    };
+
+    if (
+      !cleanAddress.name ||
+      !cleanAddress.phone ||
+      !cleanAddress.address ||
+      !cleanAddress.city ||
+      !cleanAddress.pincode
+    ) {
+      toast.error("Please complete all required delivery address fields.");
+      return;
+    }
+
     setPaying(true);
 
     try {
@@ -84,7 +105,7 @@ export default function OrderCheckout() {
         subtotal: serverSubtotal,
         delivery: serverDelivery,
         totalAmount: serverTotal,
-      } = await createPaymentOrder(address);
+      } = await createPaymentOrder(cleanAddress);
       setConfirmedPricing({
         subtotal: serverSubtotal,
         delivery: serverDelivery,

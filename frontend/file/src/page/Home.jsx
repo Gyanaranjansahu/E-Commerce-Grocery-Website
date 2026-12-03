@@ -30,7 +30,6 @@ import { Link } from 'react-router-dom';
 import Footer from '../components/Footer.jsx';
 import Navbar from '../components/Nav.jsx';
 import { useApp } from '../context/Usecontext.jsx';
-import { toogleWishlist } from '../services/api.js';
 import { toast } from 'sonner';
 
 // =========================================================================
@@ -196,11 +195,16 @@ const FAQS = [
 ];
 
 export default function HomePage() {
-  const { product: backendProducts = [], addToCart, user } = useApp();
+  const {
+    product: backendProducts = [],
+    addToCart,
+    wishdata = [],
+    toggleWishlist,
+    getItemId,
+  } = useApp();
 
   const [activeCategory, setActiveCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [wishlist, setWishlist] = useState({});
   const [quantities, setQuantities] = useState({});
   const [addingId, setAddingId] = useState(null);
   const [isMuted, setIsMuted] = useState(true);
@@ -208,6 +212,18 @@ export default function HomePage() {
   const [countdown, setCountdown] = useState({ hours: '03', minutes: '24', seconds: '50' });
 
   const videoRef = useRef(null);
+
+  // Fast O(1) lookup set for saved wishlist product IDs
+  const wishlistedIds = useMemo(() => {
+    const ids = new Set();
+    if (Array.isArray(wishdata)) {
+      wishdata.forEach((entry) => {
+        const id = getItemId ? getItemId(entry) : entry?.productId?._id || entry?.productId || entry?._id;
+        if (id) ids.add(String(id));
+      });
+    }
+    return ids;
+  }, [wishdata, getItemId]);
 
   // Live countdown to 9:00 PM daily dispatch cutoff
   useEffect(() => {
@@ -257,12 +273,8 @@ export default function HomePage() {
 
     try {
       setAddingId(itemId);
-      if (addToCart) {
-        await addToCart(item, qty);
-        toast.success(`Added ${qty} × ${item.name} to your morning basket!`);
-      } else {
-        toast.success(`Added ${item.name} to basket`);
-      }
+      await addToCart(item, qty);
+      toast.success(`Added ${qty} × ${item.name} to your morning basket!`);
     } catch (err) {
       toast.error(err.message || 'Please sign in to add items to your basket');
     } finally {
@@ -270,36 +282,38 @@ export default function HomePage() {
     }
   };
 
-  // Real Wishlist Action
+  // Real Wishlist Action (synced with GlobalContext & backend)
   const onToggleWishlist = async (item) => {
-    const itemId = item._id || item.id;
     try {
-      setWishlist(prev => ({ ...prev, [itemId]: !prev[itemId] }));
-      await toogleWishlist(itemId);
-      toast.success(wishlist[itemId] ? 'Removed from saved items' : 'Saved to your favourites');
+      const result = await toggleWishlist(item);
+      toast.success(result?.added ? 'Saved to your favourites' : 'Removed from saved items');
     } catch (err) {
-      toast.error('Sign in to save items to your wishlist');
+      toast.error(err.message || 'Sign in to save items to your wishlist');
     }
   };
 
-  // Combined product catalog: Backend Database Products + Verified Staples
+  // Map backend catalog categories cleanly onto storefront tabs
+  const mapCategory = (cat = '') => {
+    const lower = cat.toLowerCase();
+    if (lower === 'vegetables' || lower === 'produce') return 'produce';
+    if (lower === 'dairy') return 'dairy';
+    if (lower === 'fruits') return 'fruits';
+    if (lower === 'snacks' || lower === 'beverages' || lower === 'pantry') return 'pantry';
+    return 'produce';
+  };
+
+  // Use live database products when available; fallback to curated staples only if offline/empty
   const allProducts = useMemo(() => {
     if (Array.isArray(backendProducts) && backendProducts.length > 0) {
-      // Normalize backend product schema for unified display
-      const normalizedBackend = backendProducts.map(p => ({
+      return backendProducts.map((p) => ({
         ...p,
-        category: (p.category || 'produce').toLowerCase(),
-        unit: p.quantity ? `${p.quantity} Unit` : '1 Pack',
+        category: mapCategory(p.category),
+        unit: p.quantity ? `${p.quantity} Units Available` : '1 Pack',
         rating: 4.9,
         reviews: 120,
-        tag: 'Certified Organic',
-        badgeColor: 'bg-emerald-100 text-emerald-950 border-emerald-300'
+        tag: p.category || 'Certified Organic',
+        badgeColor: 'bg-emerald-100 text-emerald-950 border-emerald-300',
       }));
-
-      // Combine backend products first, followed by curated staples to ensure rich variety
-      const backendIds = new Set(normalizedBackend.map(p => p._id));
-      const filteredStaples = CURATED_STAPLES.filter(s => !backendIds.has(s._id));
-      return [...normalizedBackend, ...filteredStaples];
     }
     return CURATED_STAPLES;
   }, [backendProducts]);
@@ -594,7 +608,7 @@ export default function HomePage() {
             {filteredProducts.map(product => {
               const itemId = product._id || product.id;
               const currentQty = quantities[itemId] || 1;
-              const isWishlisted = Boolean(wishlist[itemId]);
+              const isWishlisted = wishlistedIds.has(String(itemId));
               const isAdding = addingId === itemId;
 
               return (

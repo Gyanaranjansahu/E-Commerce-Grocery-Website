@@ -3,7 +3,6 @@ import { Heart, Plus, Minus, Search, Sparkles, ShoppingBag } from 'lucide-react'
 import Navbar from '../components/Nav.jsx';
 import Footer from '../components/Footer.jsx';
 import { useApp } from '../context/Usecontext.jsx';
-import Costume from '../services/costume.js';
 import { toast } from 'sonner';
                     
 const CATEGORIES = [
@@ -82,14 +81,12 @@ export default function CollectionPage() {
     addToCart, 
     updateCartQuantity, 
     removeFromCart, 
-    getItemId,
     wishdata = [],
-    removeFromWishlist,
+    toggleWishlist,
   } = useApp();
   
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
-  const { handleWish } = Costume();
 
   // Combine database products with staple fallbacks if database has 0 products
   const displayProducts = useMemo(() => {
@@ -156,18 +153,17 @@ export default function CollectionPage() {
     }
   };
 
-  // Toggle wishlist
+  // Toggle wishlist (synced via GlobalContext)
   const toggleLike = async (itemId) => {
     try {
-      if (removeFromWishlist && wishlistIds.has(String(itemId))) {
-        await removeFromWishlist(itemId);
-        toast.info("Removed from saved favourites");
-      } else {
-        await handleWish(itemId);
+      const result = await toggleWishlist(itemId);
+      if (result?.added) {
         toast.success("Saved to your favourites");
+      } else {
+        toast.info("Removed from saved favourites");
       }
     } catch (err) {
-      toast.error("Failed to update wishlist");
+      toast.error(err.message || "Failed to update wishlist");
     }
   };
 

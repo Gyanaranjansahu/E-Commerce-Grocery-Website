@@ -1,6 +1,7 @@
 import UserModel from "../model/userModel.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
 import OtpModel from "../model/otpSchema.js";
 import sendEmail from "../config/mail.js";
 import CartModel from "../model/cartSchema.js";
@@ -150,10 +151,11 @@ static Login = async (req, res, next) => {
       { expiresIn: "7d" }
     );
 
+    const isProd = process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
     const cookieOptions = {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax"
+      secure: isProd,
+      sameSite: isProd ? "none" : "lax",
     };
 
     res.cookie("Access_token", Access_generateToken, {
@@ -211,10 +213,11 @@ static Refresh = async (req, res, next) => {
       { expiresIn: "15m" }
     );
 
+    const isProd = process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
     res.cookie("Access_token", Access_token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      secure: isProd,
+      sameSite: isProd ? "none" : "lax",
       maxAge: 15 * 60 * 1000
     });
 
@@ -350,10 +353,11 @@ static Refresh = async (req, res, next) => {
  
 static Logout = async (req, res) => {
   try {
+    const isProd = process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
     const cookieOptions = {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax"
+      secure: isProd,
+      sameSite: isProd ? "none" : "lax"
     };
     res.clearCookie("Access_token", cookieOptions);
     res.clearCookie("Refresh_token", cookieOptions);
@@ -420,14 +424,13 @@ static changePassword = async (req, res) => {
 static AddtoCart = async (req, res, next) => {
   try {
     const { productId } = req.body;
-    // Default to 1 if not sent from the frontend
-    const quantity = Number(req.body.quantity) || 1;
+    const quantity = Math.max(1, Number(req.body.quantity) || 1);
 
-    if (!productId) {
-      return res.status(400).json({ message: "Product ID is required" });
+    if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(400).json({ message: "Valid Product ID is required" });
     }
 
-    const userId = req.user?._id;
+    const userId = req.user?._id || req.user?.id;
     if (!userId) {
       return res.status(401).json({ message: "Unauthorized" });
     }
@@ -435,42 +438,46 @@ static AddtoCart = async (req, res, next) => {
     let cart = await CartModel.findOne({ userId });
 
     if (cart) {
+      cart.products = cart.products.filter((p) => p && p.productId);
       const exist = cart.products.find(
-        (product) => product.productId.toString() === productId
+        (product) => product.productId.toString() === String(productId)
       );
 
       if (exist) {
-        exist.quantity += quantity; // Increments by 1 (or by whatever quantity was passed)
+        exist.quantity = (exist.quantity || 1) + quantity;
       } else {
         cart.products.push({ productId, quantity });
       }
 
       await cart.save();
     } else {
-      cart = new CartModel({
+      cart = await CartModel.create({
         userId,
         products: [{ productId, quantity }],
       });
-
-      await cart.save();
     }
 
-    return res.status(200).json({ message: "Product added to cart", cart });
+    await cart.populate("products.productId");
+    return res.status(200).json({ success: true, message: "Product added to cart", cart });
   } catch (err) {
     next(err);
   }
 };
+
   static viewCart = async (req, res, next) => {
     try {
-      const cart = await CartModel.findOne({ userId: req.user._id }).populate(
+      const userId = req.user?._id || req.user?.id;
+      const cart = await CartModel.findOne({ userId }).populate(
         "products.productId",
       );
       if (!cart) {
-        return res.status(404).json({ message: "Cart not found" });
+        return res.status(200).json({ success: true, data: { products: [] } });
       }
-      return res.status(200).json({ 
-     data: cart
-       });
+      cart.products = cart.products.filter((p) => p && p.productId);
+      return res.status(200).json({
+        success: true,
+        data: cart,
+      });
     } catch (err) {
       next(err);
     }
@@ -479,24 +486,25 @@ static AddtoCart = async (req, res, next) => {
   static removeFromCart = async (req, res, next) => {
     try {
       const { productId } = req.body;
-      if (!productId) {
-        return res.status(400).json({ message: "Product id is required" });
+      const userId = req.user?._id || req.user?.id;
+      if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
+        return res.status(400).json({ message: "Valid Product id is required" });
       }
-      const cart = await CartModel.findOne({ userId: req.user._id });
+      const cart = await CartModel.findOne({ userId });
       if (!cart) {
         return res.status(404).json({ message: "Cart not found" });
       }
       const exist = cart.products.find(
-        (product) => product.productId.toString() === productId,
+        (product) => product?.productId && product.productId.toString() === String(productId),
       );
       if (!exist) {
         return res.status(404).json({ message: "Product not found in cart" });
       }
       cart.products = cart.products.filter(
-        (product) => product.productId.toString() !== productId,
+        (product) => product?.productId && product.productId.toString() !== String(productId),
       );
       await cart.save();
-      return res.status(200).json({ message: "Product removed from cart" });
+      return res.status(200).json({ success: true, message: "Product removed from cart" });
     } catch (err) {
       next(err);
     }
@@ -504,9 +512,10 @@ static AddtoCart = async (req, res, next) => {
 
   static clearCart = async (req, res, next) => {
     try {
-      const cart = await CartModel.findOne({ userId: req.user._id });
+      const userId = req.user?._id || req.user?.id;
+      const cart = await CartModel.findOne({ userId });
       if (!cart) {
-        return res.status(404).json({ message: "Cart not found" });
+        return res.status(200).json({ message: "Cart cleared" });
       }
       cart.products = [];
       await cart.save();
@@ -519,22 +528,23 @@ static AddtoCart = async (req, res, next) => {
   static updateCart = async (req, res, next) => {
     try {
       const { productId, quantity } = req.body;
-      if (!productId || !quantity) {
-        return res.status(400).json({ message: "All fields are required" });
+      const userId = req.user?._id || req.user?.id;
+      if (!productId || !mongoose.Types.ObjectId.isValid(productId) || !quantity) {
+        return res.status(400).json({ message: "Valid product ID and quantity are required" });
       }
-      const cart = await CartModel.findOne({ userId: req.user._id });
+      const cart = await CartModel.findOne({ userId });
       if (!cart) {
         return res.status(404).json({ message: "Cart not found" });
       }
       const exist = cart.products.find(
-        (product) => product.productId.toString() === productId,
+        (product) => product?.productId && product.productId.toString() === String(productId),
       );
       if (!exist) {
         return res.status(404).json({ message: "Product not found in cart" });
       }
-      exist.quantity = quantity;
+      exist.quantity = Math.max(1, Number(quantity) || 1);
       await cart.save();
-      return res.status(200).json({ message: "Cart updated" });
+      return res.status(200).json({ success: true, message: "Cart updated" });
     } catch (err) {
       next(err);
     }
@@ -597,10 +607,10 @@ console.log(products);
   static WishList = async (req, res, next) => {
   try {
     const { productId } = req.body;
-    const userId = req.user._id;
+    const userId = req.user?._id || req.user?.id;
 
-    if (!productId) {
-      return res.status(400).json({ success: false, message: "Product ID is required" });
+    if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(400).json({ success: false, message: "Valid Product ID is required" });
     }
 
     // 1. Query by userId object
@@ -612,34 +622,36 @@ console.log(products);
         userId,
         products: [{ productId }]
       });
+      await wishlist.populate("products.productId");
 
       return res.status(201).json({
         success: true,
-        message: "Add to Wishlist",
+        message: "Added to Wishlist",
         wishlist
       });
     }
 
+    wishlist.products = wishlist.products.filter((item) => item && item.productId);
+
     // 3. Check if the product already exists in the wishlist
     const exists = wishlist.products.some(
-      (item) => item.productId.toString() === productId.toString()
+      (item) => item.productId.toString() === String(productId)
     );
 
     let responseMessage = "";
 
     if (exists) {
-      // Reassign filtered array to mutate the document
       wishlist.products = wishlist.products.filter(
-        (item) => item.productId.toString() !== productId.toString()
+        (item) => item.productId.toString() !== String(productId)
       );
       responseMessage = "Removed from Wishlist";
     } else {
-      // Add product if not present
       wishlist.products.push({ productId });
       responseMessage = "Added to Wishlist";
     }
 
     await wishlist.save();
+    await wishlist.populate("products.productId");
 
     return res.status(200).json({
       success: true,
@@ -683,15 +695,12 @@ static getCart = async (req, res, next) => {
 };
 static getWish = async (req, res, next) => {
   try {
-    const userId = req.user._id;
+    const userId = req.user?._id || req.user?.id;
 
-    // Use findOne({ userId }) or findOne({ user: userId })
-    // depending on your schema definition
     const wish = await wishlistModel
-      .findOne({ userId }) // or { user: userId }
+      .findOne({ userId })
       .populate("products.productId");
 
-    // If no wishlist exists yet, return empty list instead of throwing an error
     if (!wish) {
       return res.status(200).json({
         success: true,
@@ -700,10 +709,12 @@ static getWish = async (req, res, next) => {
       });
     }
 
+    wish.products = wish.products.filter((item) => item && item.productId);
+
     return res.status(200).json({
       success: true,
       wish,
-      message:"wishlist "
+      message: "wishlist"
     });
   } catch (error) {
     next(error);
